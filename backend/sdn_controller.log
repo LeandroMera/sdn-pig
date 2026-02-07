@@ -1,0 +1,8 @@
+2026-02-06 18:26:36,459 - sdn_controller - INFO - Topología inicializada: 6 nodos, 6 links
+2026-02-06 18:26:36,459 - sdn_controller - INFO - Reglas por defecto creadas: 3
+2026-02-06 18:26:36,459 - sdn_controller - INFO - SDN Controller inicializado
+2026-02-06 18:26:36,459 - sdn_controller - INFO - Tarea de simulación iniciada
+2026-02-06 18:26:36,459 - sdn_controller - INFO - SDN Controller iniciado en 0.0.0.0:8000
+2026-02-06 18:26:36,460 - sdn_controller - INFO - Simulación de tráfico iniciada
+2026-02-06 18:27:27,069 - sdn_controller - INFO - Paquete manual inyectado: ActionType.ALLOW 192.168.1.10->8.8.8.8
+2026-02-06 18:27:50,332 - sdn_controller - INFO - SDN Controller detenido

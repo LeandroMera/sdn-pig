@@ -1,0 +1,37 @@
+version: '3.8'
+
+services:
+  backend:
+    build: ./backend
+    container_name: sdn-controller
+    ports:
+      - "8000:8000"
+    environment:
+      - HOST=0.0.0.0
+      - PORT=8000
+      - DEBUG=true
+      - SIMULATION_ENABLED=true
+      - TRAFFIC_RATE=2.0
+    volumes:
+      - ./backend/app:/app/app  # Hot reload en desarrollo
+    networks:
+      - sdn-network
+    restart: unless-stopped
+
+  frontend:
+    image: nginx:alpine
+    container_name: sdn-dashboard
+    ports:
+      - "8080:80"
+    volumes:
+      - ./frontend:/usr/share/nginx/html:ro
+      - ./nginx.conf:/etc/nginx/conf.d/default.conf:ro
+    depends_on:
+      - backend
+    networks:
+      - sdn-network
+    restart: unless-stopped
+
+networks:
+  sdn-network:
+    driver: bridge

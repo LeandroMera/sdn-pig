@@ -1,0 +1,682 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Proyecto Integrador</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" rel="stylesheet">
+    <style>
+        body { background: #0a0a0f; color: #e0e0e0; font-family: sans-serif; overflow-x: hidden; }
+        .glass-panel { background: rgba(15, 15, 25, 0.95); border: 1px solid #333; border-radius: 8px; padding: 20px; margin: 10px; }
+        .mono { font-family: 'JetBrains Mono', monospace; }
+        input, select { background: #1a1a1a; border: 1px solid #444; color: white; padding: 8px; border-radius: 4px; width: 100%; margin: 5px 0; }
+        input:focus, select:focus { border-color: #00f0ff; outline: none; }
+        button { padding: 10px 20px; border-radius: 4px; cursor: pointer; border: none; margin: 5px; transition: all 0.3s; }
+        button:hover:not(:disabled) { transform: scale(1.05); }
+        button:disabled { opacity: 0.5; cursor: not-allowed; }
+        .btn-red { background: #ff004020; color: #ff0040; border: 1px solid #ff0040; }
+        .btn-green { background: #00ff8820; color: #00ff88; border: 1px solid #00ff88; }
+        .btn-blue { background: #00f0ff20; color: #00f0ff; border: 1px solid #00f0ff; }
+        .btn-yellow { background: #ffaa0020; color: #ffaa00; border: 1px solid #ffaa00; }
+        .rule-item { background: #1a1a1a; padding: 10px; margin: 5px 0; border-radius: 4px; border-left: 3px solid; display: flex; justify-content: space-between; align-items: center; }
+        .rule-block { border-left-color: #ff0040; }
+        .rule-allow { border-left-color: #00ff88; }
+        .log-entry { padding: 8px; margin: 4px 0; border-radius: 4px; font-size: 12px; animation: fadeIn 0.3s; }
+        .log-block { background: rgba(255, 0, 64, 0.1); border-left: 3px solid #ff0040; }
+        .log-allow { background: rgba(0, 255, 136, 0.1); border-left: 3px solid #00ff88; }
+        .log-system { background: rgba(0, 240, 255, 0.1); border-left: 3px solid #00f0ff; }
+        @keyframes fadeIn { from { opacity: 0; transform: translateX(-10px); } to { opacity: 1; transform: translateX(0); } }
+        .packet-counter { font-size: 24px; font-weight: bold; }
+        .stats-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 15px; margin: 15px 0; }
+        .stat-box { background: #0f0f0f; padding: 15px; border-radius: 8px; text-align: center; border: 1px solid #333; }
+        
+        /* Canvas de red */
+        #networkCanvas { 
+            width: 100%; 
+            height: 100%; 
+            background: radial-gradient(circle at center, #0f0f1a 0%, #000 100%);
+        }
+        
+        /* Animación de paquete permitido */
+        @keyframes packetTravel {
+            0% { transform: translateX(0) scale(1); opacity: 1; }
+            100% { transform: translateX(var(--travel-distance)) scale(0.8); opacity: 0.3; }
+        }
+        
+        /* Animación de paquete bloqueado (corte) */
+        @keyframes packetBlock {
+            0% { transform: translateX(0) scale(1); opacity: 1; }
+            50% { transform: translateX(var(--block-position)) scale(1.2); opacity: 1; }
+            60% { transform: translateX(var(--block-position)) scale(1.5); opacity: 0.8; filter: brightness(2); }
+            100% { transform: translateX(var(--block-position)) scale(0); opacity: 0; }
+        }
+        
+        /* Efecto de chispas al bloquear */
+        @keyframes spark {
+            0% { transform: translate(0, 0) scale(1); opacity: 1; }
+            100% { transform: translate(var(--sx), var(--sy)) scale(0); opacity: 0; }
+        }
+        
+        .spark {
+            position: absolute;
+            width: 4px;
+            height: 4px;
+            background: #ffaa00;
+            border-radius: 50%;
+            pointer-events: none;
+        }
+        
+        .legend-item { display: flex; align-items: center; gap: 8px; font-size: 12px; margin: 4px 0; }
+        .legend-dot { width: 12px; height: 12px; border-radius: 50%; }
+    </style>
+</head>
+<body>
+    <div class="container mx-auto p-6 max-w-7xl">
+        <div class="flex justify-between items-center mb-6">
+            <h1 class="text-3xl font-bold text-cyan-400">
+                <i class="fas fa-network-wired"></i> Controlador SDN
+                <span class="text-sm text-gray-500 font-normal">PIG ITI</span>
+            </h1>
+        </div>
+        
+        <div class="grid grid-cols-12 gap-4">
+            <!-- Panel Izquierdo: Control -->
+            <div class="col-span-3">
+                <div class="glass-panel mb-4">
+                    <h2 class="text-lg mb-3"><i class="fas fa-shield-alt text-cyan-400"></i>Reglas</h2>
+                    <input type="text" id="ipInput" placeholder="IP...(ej: 192.168.1.0/24)">
+                    <input type="text" id="domainInput" placeholder="Nombre/Dominio (opcional)">
+                    <div class="flex gap-2">
+                        <button class="btn-red flex-1 text-sm" onclick="addRule('block')">
+                            <i class="fas fa-ban"></i> Bloquear
+                        </button>
+                        <button class="btn-green flex-1 text-sm" onclick="addRule('allow')">
+                            <i class="fas fa-check"></i> Permitir
+                        </button>
+                    </div>
+                    <div id="rulesList" class="mt-4" style="max-height: 200px; overflow-y: auto;"></div>
+                    <div class="text-xs text-gray-500 mt-2">Reglas: <span id="ruleCount">0</span></div>
+                </div>
+                
+                <div class="glass-panel">
+                    <h2 class="text-lg mb-3"><i class="fas fa-vial text-green-400"></i> Testing</h2>
+                    <input type="text" id="testSrc" placeholder="IP Origen" value="192.168.1.10">
+                    <input type="text" id="testDst" placeholder="IP Destino" value="8.8.8.8">
+                    <div class="flex gap-2">
+                        <input type="number" id="testSrcPort" placeholder="Puerto Orig" value="12345" class="w-1/2">
+                        <input type="number" id="testDstPort" placeholder="Puerto Dst" value="80" class="w-1/2">
+                    </div>
+                    <select id="testProtocol">
+                        <option value="TCP">TCP</option>
+                        <option value="UDP">UDP</option>
+                        <option value="ICMP">ICMP</option>
+                    </select>
+                    <button class="btn-blue w-full" onclick="injectPacket()">
+                        <i class="fas fa-paper-plane"></i> Enviar Paquete
+                    </button>
+                </div>
+            </div>
+            
+            <!-- Panel Central: Visualización de Red -->
+            <div class="col-span-6">
+                <div class="glass-panel" style="height: 500px; position: relative; overflow: hidden;">
+                    <div class="absolute top-4 left-4 z-10 bg-black/70 p-3 rounded border border-gray-700">
+                        <h3 class="text-sm font-bold mb-2 text-cyan-400">Informe</h3>
+                        <div class="legend-item">
+                            <div class="legend-dot" style="background: #00ff88; box-shadow: 0 0 8px #00ff88;"></div>
+                            <span>Paquete PERMITIDO (llega al destino)</span>
+                        </div>
+                        <div class="legend-item">
+                            <div class="legend-dot" style="background: #ff0040; box-shadow: 0 0 8px #ff0040;"></div>
+                            <span>Paquete BLOQUEADO (cortado por firewall)</span>
+                        </div>
+                        <div class="legend-item">
+                            <div class="legend-dot" style="background: #00f0ff;"></div>
+                            <span>Switch OpenFlow</span>
+                        </div>
+                        <div class="legend-item">
+                            <div class="legend-dot" style="background: #ff0040;"></div>
+                            <span>Firewall SDN (punto de corte)</span>
+                        </div>
+                    </div>
+                    
+                    <!-- Canvas para animación -->
+                    <canvas id="networkCanvas"></canvas>
+                    
+                    <!-- Overlay para mensajes -->
+                    <div id="packetOverlay" style="position: absolute; top: 0; left: 0; width: 100%; height: 100%; pointer-events: none;"></div>
+                </div>
+                
+                <!-- Descripción visual -->
+                <div class="glass-panel mt-4">
+                    <div class="grid grid-cols-2 gap-4 text-sm">
+                        <div class="text-green-400">
+                            <i class="fas fa-check-circle"></i> <strong>Permitido:</strong> El paquete (verde) viaja desde el origen, pasa por el switch, el firewall lo revisa y lo deja pasar hasta el destino.
+                        </div>
+                        <div class="text-red-400">
+                            <i class="fas fa-times-circle"></i> <strong>Bloqueado:</strong> El paquete (rojo) viaja hasta el firewall, donde es interceptado, cortado y desaparece con efecto de chispas.
+                        </div>
+                    </div>
+                </div>
+            </div>
+            
+            <!-- Panel Derecho: Estadísticas y Logs -->
+            <div class="col-span-3">
+                <div class="glass-panel mb-4">
+                    <h2 class="text-lg mb-3"><i class="fas fa-chart-bar text-yellow-400"></i> Resultados</h2>
+                    <div class="stats-grid" style="grid-template-columns: 1fr;">
+                        <div class="stat-box">
+                            <div class="text-xs text-gray-500">Total</div>
+                            <div id="statTotal" class="packet-counter text-cyan-400">0</div>
+                        </div>
+                        <div class="stat-box">
+                            <div class="text-xs text-gray-500 text-red-400">Bloqueados</div>
+                            <div id="statBlocked" class="packet-counter text-red-400">0</div>
+                        </div>
+                        <div class="stat-box">
+                            <div class="text-xs text-gray-500 text-green-400">Permitidos</div>
+                            <div id="statAllowed" class="packet-counter text-green-400">0</div>
+                        </div>
+                    </div>
+                </div>
+                
+                <div class="glass-panel">
+                    <h2 class="text-lg mb-3"><i class="fas fa-terminal text-cyan-400"></i> Logs</h2>
+                    <div id="trafficLog" class="mono text-xs bg-black rounded border border-gray-700 p-2" style="max-height: 250px; overflow-y: auto;">
+                        <div class="text-gray-600 italic">Esperando paquetes...</div>
+                    </div>
+                    <button class="btn-yellow w-full mt-2 text-sm" onclick="clearLogs()">
+                        <i class="fas fa-trash"></i> Limpiar
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        const API_URL = 'http://localhost:8000';
+        
+        let packetCount = 0;
+        let blockedCount = 0;
+        let allowedCount = 0;
+        let canvas, ctx;
+        let animationId;
+        
+        // Topología de red fija
+        const networkTopology = {
+            host: { x: 80, y: 250, label: 'Origen', color: '#7000ff' },
+            switch: { x: 300, y: 250, label: 'Switch', color: '#00f0ff' },
+            firewall: { x: 500, y: 250, label: 'Firewall', color: '#ff0040' },
+            internet: { x: 720, y: 250, label: 'Destino', color: '#00ff88' }
+        };
+        
+        // Inicializar
+        document.addEventListener('DOMContentLoaded', () => {
+            initCanvas();
+            drawNetwork();
+            loadRules();
+        });
+        
+        function initCanvas() {
+            canvas = document.getElementById('networkCanvas');
+            ctx = canvas.getContext('2d');
+            
+            const resize = () => {
+                const rect = canvas.parentElement.getBoundingClientRect();
+                canvas.width = rect.width;
+                canvas.height = rect.height;
+                drawNetwork();
+            };
+            
+            window.addEventListener('resize', resize);
+            resize();
+        }
+        
+        function drawNetwork() {
+            if (!ctx) return;
+            
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+            
+            // Dibujar líneas de conexión
+            ctx.strokeStyle = 'rgba(255, 255, 255, 0.1)';
+            ctx.lineWidth = 3;
+            
+            // Host -> Switch
+            drawLine(networkTopology.host, networkTopology.switch);
+            // Switch -> Firewall
+            drawLine(networkTopology.switch, networkTopology.firewall);
+            // Firewall -> Internet
+            drawLine(networkTopology.firewall, networkTopology.internet);
+            
+            // Dibujar nodos
+            Object.entries(networkTopology).forEach(([key, node]) => {
+                drawNode(node);
+            });
+        }
+        
+        function drawLine(from, to) {
+            ctx.beginPath();
+            ctx.moveTo(from.x, from.y);
+            ctx.lineTo(to.x, to.y);
+            ctx.stroke();
+            
+            // Línea de datos animada (efecto sutil)
+            ctx.strokeStyle = 'rgba(0, 240, 255, 0.1)';
+            ctx.setLineDash([10, 20]);
+            ctx.lineDashOffset = -Date.now() / 50;
+            ctx.stroke();
+            ctx.setLineDash([]);
+            ctx.strokeStyle = 'rgba(255, 255, 255, 0.1)';
+        }
+        
+        function drawNode(node) {
+            // Glow
+            const gradient = ctx.createRadialGradient(node.x, node.y, 0, node.x, node.y, 40);
+            gradient.addColorStop(0, node.color + '40');
+            gradient.addColorStop(1, 'transparent');
+            ctx.fillStyle = gradient;
+            ctx.beginPath();
+            ctx.arc(node.x, node.y, 40, 0, Math.PI * 2);
+            ctx.fill();
+            
+            // Nodo
+            ctx.beginPath();
+            ctx.arc(node.x, node.y, 15, 0, Math.PI * 2);
+            ctx.fillStyle = node.color;
+            ctx.fill();
+            ctx.strokeStyle = '#fff';
+            ctx.lineWidth = 2;
+            ctx.stroke();
+            
+            // Label
+            ctx.fillStyle = '#fff';
+            ctx.font = '12px sans-serif';
+            ctx.textAlign = 'center';
+            ctx.fillText(node.label, node.x, node.y + 35);
+        }
+        
+        // ==========================================
+        // ANIMACIÓN DE PAQUETES
+        // ==========================================
+        
+        function animatePacket(action, packetInfo) {
+            const overlay = document.getElementById('packetOverlay');
+            const isBlocked = action === 'block';
+            
+            // Crear elemento de paquete
+            const packet = document.createElement('div');
+            packet.style.cssText = `
+                position: absolute;
+                width: 16px;
+                height: 16px;
+                border-radius: 50%;
+                background: ${isBlocked ? '#ff0040' : '#00ff88'};
+                box-shadow: 0 0 20px ${isBlocked ? '#ff0040' : '#00ff88'};
+                left: ${networkTopology.host.x}px;
+                top: ${networkTopology.host.y}px;
+                transform: translate(-50%, -50%);
+                z-index: 100;
+            `;
+            
+            overlay.appendChild(packet);
+            
+            // Calcular trayectoria
+            const stages = [
+                { x: networkTopology.host.x, y: networkTopology.host.y },
+                { x: networkTopology.switch.x, y: networkTopology.switch.y },
+                { x: networkTopology.firewall.x, y: networkTopology.firewall.y },
+                { x: networkTopology.internet.x, y: networkTopology.internet.y }
+            ];
+            
+            let currentStage = 0;
+            const speed = 3; // pixels per frame
+            
+            function movePacket() {
+                if (currentStage >= stages.length - 1) {
+                    // Llegó al destino (permitido)
+                    packet.remove();
+                    return;
+                }
+                
+                const start = stages[currentStage];
+                const end = stages[currentStage + 1];
+                const dx = end.x - start.x;
+                const dy = end.y - start.y;
+                const distance = Math.sqrt(dx * dx + dy * dy);
+                
+                let progress = 0;
+                
+                function animate() {
+                    progress += speed;
+                    const ratio = Math.min(progress / distance, 1);
+                    
+                    const x = start.x + dx * ratio;
+                    const y = start.y + dy * ratio;
+                    
+                    packet.style.left = x + 'px';
+                    packet.style.top = y + 'px';
+                    
+                    // Si es bloqueado y llegamos al firewall (stage 2)
+                    if (isBlocked && currentStage === 2 && ratio >= 0.5) {
+                        // EFECTO DE CORTE/BLOQUEO
+                        createBlockEffect(x, y);
+                        packet.remove();
+                        return;
+                    }
+                    
+                    if (ratio < 1) {
+                        requestAnimationFrame(animate);
+                    } else {
+                        currentStage++;
+                        if (currentStage < stages.length - 1) {
+                            movePacket();
+                        } else {
+                            // Llegó al final (permitido)
+                            createSuccessEffect(x, y);
+                            packet.remove();
+                        }
+                    }
+                }
+                
+                animate();
+            }
+            
+            // Iniciar movimiento
+            movePacket();
+            
+            // Efecto de "lanzamiento" desde origen
+            createLaunchEffect(networkTopology.host.x, networkTopology.host.y, isBlocked);
+        }
+        
+        function createBlockEffect(x, y) {
+            const overlay = document.getElementById('packetOverlay');
+            
+            // Chispas alrededor del punto de corte
+            for (let i = 0; i < 12; i++) {
+                const spark = document.createElement('div');
+                spark.className = 'spark';
+                spark.style.left = x + 'px';
+                spark.style.top = y + 'px';
+                spark.style.background = ['#ff0040', '#ffaa00', '#ff5500'][Math.floor(Math.random() * 3)];
+                
+                const angle = (Math.PI * 2 * i) / 12;
+                const distance = 30 + Math.random() * 20;
+                const sx = Math.cos(angle) * distance;
+                const sy = Math.sin(angle) * distance;
+                
+                spark.style.setProperty('--sx', sx + 'px');
+                spark.style.setProperty('--sy', sy + 'px');
+                spark.style.animation = 'spark 0.6s ease-out forwards';
+                
+                overlay.appendChild(spark);
+                setTimeout(() => spark.remove(), 600);
+            }
+            
+            // Icono de prohibido
+            const blockIcon = document.createElement('div');
+            blockIcon.innerHTML = '<i class="fas fa-ban"></i>';
+            blockIcon.style.cssText = `
+                position: absolute;
+                left: ${x}px;
+                top: ${y}px;
+                transform: translate(-50%, -50%);
+                color: #ff0040;
+                font-size: 24px;
+                text-shadow: 0 0 20px #ff0040;
+                animation: fadeIn 0.3s, fadeOut 0.3s 0.7s forwards;
+                z-index: 101;
+            `;
+            overlay.appendChild(blockIcon);
+            setTimeout(() => blockIcon.remove(), 1000);
+            
+            // Línea de corte (efecto visual)
+            const cutLine = document.createElement('div');
+            cutLine.style.cssText = `
+                position: absolute;
+                left: ${x - 30}px;
+                top: ${y - 2}px;
+                width: 60px;
+                height: 4px;
+                background: linear-gradient(90deg, transparent, #ff0040, transparent);
+                transform: translateY(-50%);
+                animation: cutLine 0.5s ease-out forwards;
+                z-index: 99;
+            `;
+            overlay.appendChild(cutLine);
+            setTimeout(() => cutLine.remove(), 500);
+        }
+        
+        function createSuccessEffect(x, y) {
+            const overlay = document.getElementById('packetOverlay');
+            
+            // Checkmark verde
+            const check = document.createElement('div');
+            check.innerHTML = '<i class="fas fa-check"></i>';
+            check.style.cssText = `
+                position: absolute;
+                left: ${x}px;
+                top: ${y}px;
+                transform: translate(-50%, -50%);
+                color: #00ff88;
+                font-size: 20px;
+                text-shadow: 0 0 15px #00ff88;
+                animation: fadeIn 0.3s, fadeOut 0.3s 0.5s forwards;
+                z-index: 101;
+            `;
+            overlay.appendChild(check);
+            setTimeout(() => check.remove(), 800);
+            
+            // Ondas de éxito
+            for (let i = 0; i < 3; i++) {
+                setTimeout(() => {
+                    const ripple = document.createElement('div');
+                    ripple.style.cssText = `
+                        position: absolute;
+                        left: ${x}px;
+                        top: ${y}px;
+                        width: 20px;
+                        height: 20px;
+                        border: 2px solid #00ff88;
+                        border-radius: 50%;
+                        transform: translate(-50%, -50%);
+                        animation: ripple 0.6s ease-out forwards;
+                        z-index: 98;
+                    `;
+                    overlay.appendChild(ripple);
+                    setTimeout(() => ripple.remove(), 600);
+                }, i * 100);
+            }
+        }
+        
+        function createLaunchEffect(x, y, isBlocked) {
+            const overlay = document.getElementById('packetOverlay');
+            const color = isBlocked ? '#ff0040' : '#00ff88';
+            
+            // Efecto de "disparo"
+            const flash = document.createElement('div');
+            flash.style.cssText = `
+                position: absolute;
+                left: ${x}px;
+                top: ${y}px;
+                width: 30px;
+                height: 30px;
+                background: radial-gradient(circle, ${color} 0%, transparent 70%);
+                transform: translate(-50%, -50%);
+                animation: fadeOut 0.3s ease-out forwards;
+                z-index: 99;
+            `;
+            overlay.appendChild(flash);
+            setTimeout(() => flash.remove(), 300);
+        }
+        
+        // ==========================================
+        // API Y CONTROL
+        // ==========================================
+        
+        async function loadRules() {
+            try {
+                const res = await fetch(`${API_URL}/api/rules`);
+                const rules = await res.json();
+                renderRules(rules);
+            } catch (e) {
+                console.error('Error cargando reglas:', e);
+            }
+        }
+        
+        function renderRules(rules) {
+            const container = document.getElementById('rulesList');
+            container.innerHTML = '';
+            
+            if (rules.length === 0) {
+                container.innerHTML = '<div class="text-gray-600 text-center py-2 text-xs">Sin reglas</div>';
+                return;
+            }
+            
+            rules.forEach(rule => {
+                const div = document.createElement('div');
+                div.className = `rule-item ${rule.action === 'block' ? 'rule-block' : 'rule-allow'}`;
+                div.innerHTML = `
+                    <div class="text-xs">
+                        <div class="font-bold ${rule.action === 'block' ? 'text-red-400' : 'text-green-400'}">
+                            ${rule.action.toUpperCase()}
+                        </div>
+                        <div class="mono text-gray-300">${rule.ip_range}</div>
+                    </div>
+                    <button onclick="deleteRule('${rule.id}')" class="text-gray-500 hover:text-white text-xs">
+                        <i class="fas fa-trash"></i>
+                    </button>
+                `;
+                container.appendChild(div);
+            });
+            
+            document.getElementById('ruleCount').textContent = rules.length;
+        }
+        
+        async function addRule(action) {
+            const ip = document.getElementById('ipInput').value.trim();
+            const domain = document.getElementById('domainInput').value.trim();
+            
+            if (!ip) return alert('Ingresa una IP');
+            
+            try {
+                const res = await fetch(`${API_URL}/api/rules`, {
+                    method: 'POST',
+                    headers: {'Content-Type': 'application/json'},
+                    body: JSON.stringify({
+                        ip_range: ip,
+                        domain: domain || null,
+                        action: action,
+                        priority: 1000
+                    })
+                });
+                
+                if (res.ok) {
+                    document.getElementById('ipInput').value = '';
+                    document.getElementById('domainInput').value = '';
+                    loadRules();
+                    addLog(`Regla ${action}: ${ip}`, 'system');
+                }
+            } catch (e) {
+                alert('Error de conexión');
+            }
+        }
+        
+        async function deleteRule(id) {
+            try {
+                await fetch(`${API_URL}/api/rules/${id}`, {method: 'DELETE'});
+                loadRules();
+            } catch (e) {
+                console.error(e);
+            }
+        }
+        
+        async function injectPacket() {
+            const src = document.getElementById('testSrc').value.trim();
+            const dst = document.getElementById('testDst').value.trim();
+            const srcPort = parseInt(document.getElementById('testSrcPort').value) || 0;
+            const dstPort = parseInt(document.getElementById('testDstPort').value) || 0;
+            const protocol = document.getElementById('testProtocol').value;
+            
+            if (!src || !dst) return alert('Completa IPs');
+            
+            const btn = document.querySelector('button[onclick="injectPacket()"]');
+            btn.disabled = true;
+            
+            try {
+                const res = await fetch(`${API_URL}/api/packet/inject`, {
+                    method: 'POST',
+                    headers: {'Content-Type': 'application/json'},
+                    body: JSON.stringify({
+                        src_ip: src,
+                        dst_ip: dst,
+                        src_port: srcPort,
+                        dst_port: dstPort,
+                        protocol: protocol,
+                        size: 512
+                    })
+                });
+                
+                const result = await res.json();
+                
+                // ANIMAR SEGÚN RESULTADO
+                animatePacket(result.action, result.packet);
+                
+                // Actualizar stats
+                packetCount++;
+                if (result.action === 'block') blockedCount++;
+                else allowedCount++;
+                
+                document.getElementById('statTotal').textContent = packetCount;
+                document.getElementById('statBlocked').textContent = blockedCount;
+                document.getElementById('statAllowed').textContent = allowedCount;
+                
+                // Log
+                setTimeout(() => {
+                    addLog(`${result.action.toUpperCase()}: ${src} → ${dst}`, result.action);
+                }, result.action === 'block' ? 800 : 1500); // Delay según animación
+                
+            } catch (e) {
+                alert('Error: ' + e.message);
+            } finally {
+                setTimeout(() => btn.disabled = false, 2000); // Esperar animación
+            }
+        }
+        
+        function addLog(message, type) {
+            const log = document.getElementById('trafficLog');
+            if (log.children.length === 1 && log.children[0].classList.contains('italic')) {
+                log.innerHTML = '';
+            }
+            
+            const entry = document.createElement('div');
+            entry.className = `log-entry ${type === 'block' ? 'log-block' : type === 'allow' ? 'log-allow' : 'log-system'}`;
+            entry.innerHTML = `<span class="text-gray-500">[${new Date().toLocaleTimeString()}]</span> ${message}`;
+            
+            log.insertBefore(entry, log.firstChild);
+            while (log.children.length > 50) log.removeChild(log.lastChild);
+        }
+        
+        function clearLogs() {
+            document.getElementById('trafficLog').innerHTML = '<div class="text-gray-600 italic">Esperando paquetes...</div>';
+        }
+        
+        // CSS adicional para animaciones
+        const style = document.createElement('style');
+        style.textContent = `
+            @keyframes fadeOut {
+                to { opacity: 0; }
+            }
+            @keyframes ripple {
+                to { transform: translate(-50%, -50%) scale(3); opacity: 0; }
+            }
+            @keyframes cutLine {
+                0% { transform: scaleX(0); opacity: 1; }
+                50% { transform: scaleX(1); opacity: 1; }
+                100% { transform: scaleX(1); opacity: 0; }
+            }
+        `;
+        document.head.appendChild(style);
+    </script>
+</body>
+</html>
